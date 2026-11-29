@@ -103,6 +103,11 @@ function PreProcessRecipe(recipeModel:RecipeModel, model:Model, collection:LinkC
         let crafter = recipeModel.crafter ? Repository.current.GetById<Item>(recipeModel.crafter) : null;
         if (crafter != null && !recipe.recipeType.multiblocks.includes(crafter))
             crafter = null;
+        if (crafter != null) {
+            const machine = BuildMachineFromCrafter(crafter, recipe.recipeType);
+            if (machine?.excludesRecipe && machine.excludesRecipe(recipe))
+                crafter = null;
+        }
         if (crafter === null) {
             const defaultCrafterId = solvingPage?.settings?.defaultCrafters?.[recipe.recipeType.name];
             if (defaultCrafterId) {
@@ -222,7 +227,15 @@ function PreProcessRecipe(recipeModel:RecipeModel, model:Model, collection:LinkC
             overclockResult = candidate;
         }
         estimatedDurationTicks = Math.max(1, estimatedDurationTicks);
-        if (machineInfo.durationModifiers) {
+        if (machineInfo.postOverclockDurationModifiers) {
+            let modifiedTicks = Math.max(1, Math.floor(estimatedDurationTicks));
+            for (const durationModifier of machineInfo.postOverclockDurationModifiers) {
+                if (modifiedTicks > 1)
+                    modifiedTicks = Math.max(1, Math.floor(modifiedTicks * GetParameter(durationModifier, recipeModel)));
+            }
+            estimatedDurationTicks = modifiedTicks;
+        }
+        if (machineInfo.durationModifiers || machineInfo.postOverclockDurationModifiers) {
             speedModifier = durationTicksForRounding / estimatedDurationTicks / effectiveOverclockSpeed;
         }
         let speedCorrectionFactor = 1.0;

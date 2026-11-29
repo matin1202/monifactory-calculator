@@ -103,6 +103,12 @@ namespace Source
                 var maxTier = Array.FindLastIndex(sb, x => x != null);
                 if (maxTier > -1)
                     type.singleblocks.AddRange(sb.Take(maxTier+1));
+                if (mb.Count > 1 && mb.All(m => m.metadata.Any(md => md.key == "maxEnergyStorage" && md.value > 0)))
+                {
+                    mb.Sort((a, b) =>
+                        a.metadata.First(md => md.key == "maxEnergyStorage").value
+                            .CompareTo(b.metadata.First(md => md.key == "maxEnergyStorage").value));
+                }
                 type.multiblocks.AddRange(mb);
                 type.defaultCrafter = type.singleblocks.FirstOrDefault(x => x != null)
                     ?? type.multiblocks.FirstOrDefault()

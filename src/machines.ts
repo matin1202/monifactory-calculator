@@ -1,7 +1,7 @@
 import { RecipeModel, OverclockResult } from "./page.js";
 import { Fluid, Goods, Item, Recipe, RecipeInOut, RecipeIoType, RecipeType, Repository } from "./repository.js";
 import { TIER_LV, TIER_MV, TIER_HV, TIER_EV, TIER_IV, TIER_LUV, TIER_ZPM, TIER_UV, TIER_UHV, TIER_UEV, TIER_UIV, TIER_UXV, CoilTierNames, CoilTiers } from "./utils.js";
-import { voltageTier, getFusionTierByStartupCost, formatTicksAsTime, RotorHolderTiers, TurbineRotors, ParallelHatchTier, ParallelHatchTiers, AbsoluteParallelHatchTiers } from "./utils.js";
+import { voltageTier, formatTicksAsTime, RotorHolderTiers, TurbineRotors, ParallelHatchTier, ParallelHatchTiers, AbsoluteParallelHatchTiers } from "./utils.js";
 
 export type MachineCoefficient<T> = Exclude<T, Function> | ((recipe:RecipeModel, choices:{[key:string]:number}) => T);
 
@@ -114,6 +114,7 @@ export type Machine = {
     overclocker: MachineCoefficient<Overclocker>;
     speed: MachineCoefficient<number>;
     durationModifiers?: MachineCoefficient<number>[];
+    postOverclockDurationModifiers?: MachineCoefficient<number>[];
     power: MachineCoefficient<number>;
     parallelLimitPower?: MachineCoefficient<number>;
     parallels: MachineCoefficient<number>;
@@ -268,6 +269,21 @@ function getBulkingMultipliers(index: number): BulkingType {
     return BULKING_TYPES[index] ?? BULKING_TYPES[2];
 }
 
+// Monifactory's fusion_reactor_modifier.js attaches EfficiencyModifier.of(0.997)
+// (base 2x -> hardCap 0.5x) to MK I/II/III fusion reactors, halving recipe
+// duration once the same recipe runs continuously.
+const FUSION_EFFICIENCY_OPTIONS: { label: string; durationMultiplier: number }[] = [
+    { label: "Base (1x)", durationMultiplier: 1 },
+    { label: "Max Continuous (0.5x)", durationMultiplier: 0.5 },
+];
+
+function makeFusionEfficiencyChoice(): Choice {
+    return {
+        description: "Continuous Run",
+        choices: FUSION_EFFICIENCY_OPTIONS.map((opt) => opt.label),
+    };
+}
+
 // Describes every machine choice key the user can set a global default for,
 // together with the human-readable option labels (matching how each choice is
 // rendered on individual recipes). Used by the "Default machine choices" editor.
@@ -283,6 +299,7 @@ export function getChoiceDefaultDescriptors():ChoiceDescriptor[] {
         { key: "parallelHatch", description: "Parallel Hatch", options: parallelHatchOptions(ParallelHatchTiers) },
         { key: "absoluteParallelHatch", description: "Absolute Parallel Hatch", options: parallelHatchOptions(AbsoluteParallelHatchTiers) },
         { key: "bulking", description: "Bulking", options: BULKING_TYPES.map((type, i) => `Type ${i}: ${type.parallels}x / ${type.durationMultiplier}x`) },
+        { key: "fusionEfficiency", description: "Fusion Continuous Run", options: FUSION_EFFICIENCY_OPTIONS.map((opt) => opt.label) },
         { key: "rotorHolder", description: "Rotor Holder", options: RotorHolderTiers.map((holder) => holder.name) },
         { key: "turbineRotor", description: "Rotor", options: TurbineRotors.map((rotor) => `${rotor.name} (P:${rotor.power}%, E:${rotor.efficiency}%)`) },
         { key: "boosting", description: "Turbine Boosting", options: ["None", "Passive", "Active"] },
@@ -360,6 +377,7 @@ function ebfPower(recipe:RecipeModel, choices:{[key:string]:number}):number {
 type MachineBuilder = {
     speedFactors: MachineCoefficient<number>[];
     durationModifiers: MachineCoefficient<number>[];
+    postOverclockDurationModifiers: MachineCoefficient<number>[];
     powerFactors: MachineCoefficient<number>[];
     parallelFactors: MachineCoefficient<number>[];
     overclocker?: MachineCoefficient<Overclocker>;
@@ -403,10 +421,65 @@ function addFreeParallelChoice(builder:MachineBuilder) {
     builder.powerFactors.push((_recipe, choices) => 1 / parallelHatchCount(AbsoluteParallelHatchTiers, choices.absoluteParallelHatch));
 }
 
+type FusionReactorOptions = {
+    reactorTier?: number;
+    hasEfficiencyModifier?: boolean;
+};
+
+// Mirrors GTCEu FusionReactorMachine.recipeModifier and Monifactory's
+// fusion_reactor_modifier.js (EfficiencyModifier on MK I/II/III).
+function makeFusionReactorModifier(options: FusionReactorOptions = {}): ModifierImpl {
+    return (builder, crafter) => {
+        const tier = options.reactorTier ?? getReactorVoltageTier(crafter);
+        const maxEnergyStorage = crafter.MetadataByKey("maxEnergyStorage", 0);
+        builder.excludesRecipe = (recipe) => {
+            const gtRecipe = recipe.gtRecipe;
+            if (!gtRecipe)
+                return false;
+            if (tier !== undefined && gtRecipe.voltageTier > tier)
+                return true;
+            if (maxEnergyStorage > 0) {
+                const euToStart = gtRecipe.MetadataByKey("eu_to_start", 0);
+                if (euToStart > maxEnergyStorage)
+                    return true;
+            }
+            return false;
+        };
+        if (tier !== undefined)
+            builder.fixedVoltageTier = tier;
+        builder.overclocker = StandardOverclocker.fusion();
+        // When paired with a parallel hatch (Helical Fusion Reactor), GTCEu applies
+        // PARALLEL_HATCH before FusionReactorMachine.recipeModifier, so FUSION_OC
+        // counts overclock tiers from the post-parallel EU/t tier.
+        if (builder.parallelFactors.length > 0) {
+            builder.overclockBaseVoltage = (recipe, choices) => {
+                const gtRecipe = recipe.recipe?.gtRecipe;
+                const recipeEuPerTick = Math.abs((gtRecipe?.voltage ?? 0) * (gtRecipe?.amperage ?? 1));
+                if (recipeEuPerTick <= 0)
+                    return 0;
+                const actualVoltage = voltageTier[recipe.voltageTier]?.voltage ?? 0;
+                const requestedParallels = parallelHatchCount(ParallelHatchTiers, choices.parallelHatch);
+                const maxParallels = Math.max(1, Math.floor(actualVoltage / recipeEuPerTick));
+                return recipeEuPerTick * Math.min(maxParallels, requestedParallels);
+            };
+        }
+        if (options.hasEfficiencyModifier) {
+            builder.choices["fusionEfficiency"] = makeFusionEfficiencyChoice();
+            builder.postOverclockDurationModifiers.push((_recipe, choices) =>
+                (FUSION_EFFICIENCY_OPTIONS[choices.fusionEfficiency ?? 0] ?? FUSION_EFFICIENCY_OPTIONS[0]).durationMultiplier
+            );
+        }
+    };
+}
+
 // Crafters whose recipe-modifier lambda is not modelled by id but whose behaviour
 // is known. Keyed by `mod:internalName` (the lambda id is shared and unstable
 // across exports, so it cannot be used as a stable key).
 const crafterModifierRegistry: {[id:string]: ModifierImpl} = {
+    "gtceu:luv_fusion_reactor": makeFusionReactorModifier({ hasEfficiencyModifier: true }),
+    "gtceu:zpm_fusion_reactor": makeFusionReactorModifier({ hasEfficiencyModifier: true }),
+    "gtceu:uv_fusion_reactor": makeFusionReactorModifier({ hasEfficiencyModifier: true }),
+    "gtceu:helical_fusion_reactor": makeFusionReactorModifier({ reactorTier: TIER_UEV }),
 };
 
 // Maps each known modifier id to the contribution it makes to a machine.
@@ -519,12 +592,14 @@ const machineCache: {[id:string]: Machine} = {};
 
 function ComposeMachineFromModifiers(crafter:Item, _recipeType:RecipeType):Machine {
     const modifiers = crafter.recipeModifiers ?? [];
-    if (modifiers.length === 0)
+    const crafterImpl = crafterModifierRegistry[`${crafter.mod}:${crafter.internalName}`];
+    if (modifiers.length === 0 && !crafterImpl)
         return notImplementedMachine;
 
     const builder:MachineBuilder = {
         speedFactors: [],
         durationModifiers: [],
+        postOverclockDurationModifiers: [],
         powerFactors: [],
         parallelFactors: [],
         overclocker: undefined,
@@ -548,7 +623,6 @@ function ComposeMachineFromModifiers(crafter:Item, _recipeType:RecipeType):Machi
     // Crafters with a known-but-lambda modifier (keyed by id rather than the
     // unstable lambda modifier id). Applying it replaces the unmodelled lambda,
     // so the generic approximation note is suppressed.
-    const crafterImpl = crafterModifierRegistry[`${crafter.mod}:${crafter.internalName}`];
     if (crafterImpl) {
         crafterImpl(builder, crafter);
         hasCustomLogic = false;
@@ -567,6 +641,8 @@ function ComposeMachineFromModifiers(crafter:Item, _recipeType:RecipeType):Machi
         machine.parallelLimitPower = multiplyFactors(builder.parallelLimitPowerFactors);
     if (builder.durationModifiers.length > 0)
         machine.durationModifiers = builder.durationModifiers;
+    if (builder.postOverclockDurationModifiers.length > 0)
+        machine.postOverclockDurationModifiers = builder.postOverclockDurationModifiers;
     if (builder.subtick)
         machine.subtick = true;
     if (builder.truncateFinalEuPerTick)

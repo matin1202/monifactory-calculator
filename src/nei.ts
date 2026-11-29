@@ -1,4 +1,4 @@
-import { GetScrollbarWidth, voltageTier, formatAmount, CoilTierNames, TIER_MV, getFusionTierByStartupCost } from "./utils.js";
+import { GetScrollbarWidth, voltageTier, formatAmount, CoilTierNames, TIER_MV, TIER_LUV, TIER_ZPM, TIER_UV, getFusionTierByStartupCost } from "./utils.js";
 import { Goods, Fluid, Item, Repository, IMemMappedObjectPrototype, Recipe, RecipeType, RecipeIoType, RecipeInOut, RecipeObject, OreDict, GtRecipeMetadata } from "./repository.js";
 import { SearchQuery } from "./searchQuery.js";
 import { ShowTooltip, HideTooltip } from "./tooltip.js";
@@ -227,9 +227,18 @@ function DisplayHeatRequired(heat:number, recipe:Recipe):string {
     return "Heat: "+heat+"K ("+CoilTierNames[tier]+")";
 }
 
-function DisplayFusionTier(euToStart:number):string {
-    let tier = getFusionTierByStartupCost(euToStart);
-    return "To start: "+formatAmount(euToStart)+" EU (T"+tier+")";
+const FusionTierNames = ["MK I", "MK II", "MK III", "Helical"];
+
+function DisplayFusionTier(euToStart:number, recipe:Recipe):string {
+    const tierByStartup = getFusionTierByStartupCost(euToStart);
+    const recipeVoltageTier = recipe.gtRecipe?.voltageTier ?? TIER_LUV;
+    const tierByVoltage = recipeVoltageTier <= TIER_LUV ? 1
+        : recipeVoltageTier === TIER_ZPM ? 2
+        : recipeVoltageTier === TIER_UV ? 3
+        : 4;
+    const tier = Math.max(tierByStartup, tierByVoltage);
+    const label = FusionTierNames[tier - 1] ?? `MK ${tier}`;
+    return "To start: "+formatAmount(euToStart)+" EU ("+label+")";
 }
 
 function DisplayNkeRange(nke:number):string {
@@ -245,7 +254,9 @@ function MetadataToString(metadata:GtRecipeMetadata, recipe:Recipe):string | nul
         case "cleanroom": return value == 1 ? "Requires cleanroom" : null;
         case "fuel_type": return `Fuel type: ${FuelTypeNames[value]}`;
         case "fuel_value": return `Fuel value: ${formatAmount(value)} EU/L`;
-        case "fusion_threshold": return DisplayFusionTier(value);
+        case "fusion_threshold":
+        case "eu_to_start":
+            return DisplayFusionTier(value, recipe);
         case "fog_plasma_multistep": return value == 1 ? "Multi-step plasma" : "Single-step plasma";
         case "fog_plasma_tier": return `Plasma tier: ${value}`;
         case "pcb_factory_tier": case "nano_forge_tier": return `Requires tier ${value}`;
