@@ -497,6 +497,9 @@ export class RecipeType extends MemMappedObject
         this.singleblocks = this.GetArray(5, Item);
         this.defaultCrafter = this.GetObject(6, Item);
         this.multiblocks = this.GetArray(3, Item);
+        if (this.multiblocks.length > 1 && this.multiblocks.every(item => item.MetadataByKey("maxEnergyStorage", 0) > 0)) {
+            this.multiblocks.sort((a, b) => a.MetadataByKey("maxEnergyStorage", 0) - b.MetadataByKey("maxEnergyStorage", 0));
+        }
     }
 
     get name():string {return this.GetString(0);}

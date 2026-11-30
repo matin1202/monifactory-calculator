@@ -776,9 +776,13 @@ export class RecipeList {
             shortInfoContent += `<span class="text-small white-text">${GetParameter(machineInfo.info, recipeModel)}</span>`;
         }
 
-        let iconCell = `<td class="cell-icon"><div class="icon-container"><item-icon data-id="${crafter.id}" data-action="crafter_click" data-iid="${recipeModel.iid}" data-amount="${machineCountsText}">`+
-            `${recipeModel.fixedCrafterCount !== undefined ? `<span class="probability">FIXED</span>` : ''}`+
-            `</item-icon></div></td>`;
+        // Some recipe types (e.g. vanilla Blasting/Smoking) have no crafter in the
+        // exported data: render the row without a crafter icon instead of failing.
+        const fixedLabel = recipeModel.fixedCrafterCount !== undefined ? `<span class="probability">FIXED</span>` : '';
+        let iconCell = crafter
+            ? `<td class="cell-icon"><div class="icon-container"><item-icon data-id="${crafter.id}" data-action="crafter_click" data-iid="${recipeModel.iid}" data-amount="${machineCountsText}">`+
+                `${fixedLabel}</item-icon></div></td>`
+            : `<td class="cell-icon"><div class="icon-container">${fixedLabel}</div></td>`;
 
         let shortInfoCell = `<td class="cell-info"><div class="short-info" data-iid="${recipeModel.iid}">${shortInfoContent}</div></td>`;
         return iconCell + shortInfoCell;
