@@ -287,6 +287,8 @@ export class RecipeModel extends RecipeGroupEntry
             let max = typedChoice.max ?? Number.POSITIVE_INFINITY;
             if (typedChoice.choices)
                 max = typedChoice.choices.length - 1;
+            if (typedChoice.maxIndex)
+                max = Math.min(max, typedChoice.maxIndex(recipe));
             validatedChoices[key] = Math.min(Math.max(currentValue ?? min, min), max);
         }
 

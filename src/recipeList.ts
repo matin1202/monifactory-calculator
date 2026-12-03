@@ -726,13 +726,14 @@ export class RecipeList {
         if (machineInfo.choices) {
             const choicesHtml = Object.entries(machineInfo.choices).map(([key, choice]) => {
                 const minIndex = Math.max(choice.min ?? 0, choice.minIndex ? choice.minIndex(recipeModel) : 0);
+                const maxIndex = choice.maxIndex ? Math.min(choice.max ?? Number.POSITIVE_INFINITY, choice.maxIndex(recipeModel)) : (choice.max ?? Number.POSITIVE_INFINITY);
                 const currentValue = recipeModel.choices[key] ?? minIndex;
                 let inputHtml = '';
                 
                 if (choice.choices) {
-                    // Render as dropdown, hiding options below the minimum valid index.
+                    // Render as dropdown, hiding options outside [minIndex, maxIndex].
                     const options = choice.choices.map((option, index) => 
-                        index < minIndex ? '' :
+                        (index < minIndex || index > maxIndex) ? '' :
                         `<option value="${index}" ${index === currentValue ? 'selected' : ''}>${option}</option>`
                     ).join('');
                     inputHtml = `
@@ -748,7 +749,7 @@ export class RecipeList {
                             data-choice="${key}"
                             value="${currentValue}"
                             min="${minIndex}"
-                            max="${choice.max ?? ''}"
+                            max="${Number.isFinite(maxIndex) ? maxIndex : ''}"
                         >
                     `;
                 }
@@ -771,9 +772,12 @@ export class RecipeList {
         }
 
         if (machineInfo.info) {
-            if (!machineInfo.choices)
-                shortInfoContent += `<br>`;
-            shortInfoContent += `<span class="text-small white-text">${GetParameter(machineInfo.info, recipeModel)}</span>`;
+            const infoText = GetParameter(machineInfo.info, recipeModel);
+            if (infoText) {
+                if (!machineInfo.choices)
+                    shortInfoContent += `<br>`;
+                shortInfoContent += `<span class="text-small white-text">${infoText}</span>`;
+            }
         }
 
         // Some recipe types (e.g. vanilla Blasting/Smoking) have no crafter in the

@@ -141,10 +141,12 @@ export type Choice = {
     choices?: string[];
     min?: number;
     max?: number;
-    // Lowest selectable index for a given recipe. Options below it are hidden in
-    // the UI and the value is clamped up to it. Used for recipe-dependent limits
-    // such as the minimum reflector tier a fusion recipe requires.
+    // Lowest and highest selectable indices for a given recipe. Options outside
+    // [minIndex, maxIndex] are hidden in the UI and the value is clamped into range.
+    // Used for recipe-dependent limits such as the minimum reflector tier a fusion
+    // recipe requires or disabling parallel hatches on blacklisted missions.
     minIndex?: (recipe:RecipeModel) => number;
+    maxIndex?: (recipe:RecipeModel) => number;
 }
 
 function createEditableCopy(items: RecipeInOut[]): RecipeInOut[] {
@@ -389,7 +391,7 @@ type MachineBuilder = {
     excludesRecipe?: (recipe:Recipe) => boolean;
     fixedVoltageTier?: MachineCoefficient<number>;
     overclockBaseVoltage?: MachineCoefficient<number>;
-    infos: string[];
+    infos: MachineCoefficient<string>[];
     parallelLimitPowerFactors?: MachineCoefficient<number>[];
 };
 
@@ -472,6 +474,51 @@ function makeFusionReactorModifier(options: FusionReactorOptions = {}): Modifier
     };
 }
 
+type MicroverseProjectorOptions = {
+    projectorTier: number;
+    hasParallelHatch?: boolean;
+};
+
+function getMicroverseRecipeTier(recipe: Recipe | null | undefined): number {
+    return Math.max(1, recipe?.gtRecipe?.MetadataByKey("projector_tier", 1) ?? 1);
+}
+
+function isMicroverseParallelBlacklisted(recipe: Recipe | null | undefined): boolean {
+    return (recipe?.gtRecipe?.MetadataByKey("blacklistParallel", 0) ?? 0) !== 0;
+}
+
+// Mirrors MoniLabs MicroverseProjectorMachine.beforeWorking and
+// MoniRecipeModifiers.microverseOC / hatchParallelMicroverse.
+function makeMicroverseProjectorModifier(options: MicroverseProjectorOptions): ModifierImpl {
+    const { projectorTier, hasParallelHatch = false } = options;
+    return (builder) => {
+        builder.excludesRecipe = (recipe) => {
+            if (!recipe.gtRecipe)
+                return false;
+            return getMicroverseRecipeTier(recipe) > projectorTier;
+        };
+        builder.overclocker = (recipe) => {
+            const recipeTier = getMicroverseRecipeTier(recipe.recipe);
+            const maxPerfect = Math.max(0, projectorTier - recipeTier);
+            return StandardOverclocker.perfectThenNormal(maxPerfect);
+        };
+        if (hasParallelHatch) {
+            builder.choices["parallelHatch"] = {
+                ...makeParallelHatchChoice("Parallel Hatch", ParallelHatchTiers),
+                maxIndex: (recipe) => isMicroverseParallelBlacklisted(recipe.recipe) ? 0 : ParallelHatchTiers.length,
+            };
+            builder.parallelFactors.push((recipe, choices) => {
+                if (isMicroverseParallelBlacklisted(recipe.recipe))
+                    return 1;
+                return parallelHatchCount(ParallelHatchTiers, choices.parallelHatch);
+            });
+            builder.infos.push((recipe) =>
+                isMicroverseParallelBlacklisted(recipe.recipe) ? "Cannot be paralleled." : ""
+            );
+        }
+    };
+}
+
 // Crafters whose recipe-modifier lambda is not modelled by id but whose behaviour
 // is known. Keyed by `mod:internalName` (the lambda id is shared and unstable
 // across exports, so it cannot be used as a stable key).
@@ -480,6 +527,10 @@ const crafterModifierRegistry: {[id:string]: ModifierImpl} = {
     "gtceu:zpm_fusion_reactor": makeFusionReactorModifier({ hasEfficiencyModifier: true }),
     "gtceu:uv_fusion_reactor": makeFusionReactorModifier({ hasEfficiencyModifier: true }),
     "gtceu:helical_fusion_reactor": makeFusionReactorModifier({ reactorTier: TIER_UEV }),
+    "monilabs:basic_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 1 }),
+    "monilabs:advanced_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 2 }),
+    "monilabs:elite_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 3 }),
+    "monilabs:hyperbolic_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 4, hasParallelHatch: true }),
 };
 
 // Maps each known modifier id to the contribution it makes to a machine.
@@ -659,8 +710,17 @@ function ComposeMachineFromModifiers(crafter:Item, _recipeType:RecipeType):Machi
         machine.overclockBaseVoltage = builder.overclockBaseVoltage;
     if (builder.ignoreParallelLimit)
         machine.ignoreParallelLimit = true;
-    if (builder.infos.length > 0)
-        machine.info = builder.infos.join(" ");
+    if (builder.infos.length > 0) {
+        if (builder.infos.some(info => typeof info === "function")) {
+            const infos = builder.infos;
+            machine.info = (recipe, choices) => infos
+                .map(info => typeof info === "function" ? info(recipe, choices) : info)
+                .filter(Boolean)
+                .join(" ");
+        } else {
+            machine.info = (builder.infos as string[]).join(" ");
+        }
+    }
     return machine;
 }
 

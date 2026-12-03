@@ -247,6 +247,17 @@ function DisplayNkeRange(nke:number):string {
     return "Kinetic energy: "+min+" - "+max+" MeV";
 }
 
+const MicroverseProjectorTierNames = ["Basic", "Advanced", "Elite", "Hyperbolic"];
+const MicroverseTypeNames = ["None", "Normal", "Hostile", "Shattered", "Corrupted"];
+
+function DisplayMicroverseDamage(damageRate:number, recipe:Recipe):string | null {
+    if (damageRate === 0)
+        return null;
+    const duration = recipe.gtRecipe?.MetadataByKey("duration", recipe.gtRecipe.durationTicks) ?? 0;
+    const pct = Number((Math.abs(damageRate) * duration / 1000).toFixed(2));
+    return damageRate > 0 ? `Integrity drained: ${pct}%` : `Integrity restored: ${pct}%`;
+}
+
 function MetadataToString(metadata:GtRecipeMetadata, recipe:Recipe):string | null {
     const value = Number(metadata.value);
     switch (metadata.key) {
@@ -266,6 +277,12 @@ function MetadataToString(metadata:GtRecipeMetadata, recipe:Recipe):string | nul
         case "ebf_temp": return DisplayHeatRequired(value, recipe);
         case "nke_range": return DisplayNkeRange(value);
         case "treeType": return `Tree type: ${metadata.value}`;
+        case "projector_tier": return `Projector tier: ${value} (${MicroverseProjectorTierNames[value - 1] ?? `T${value}`})`;
+        case "damage_rate": return DisplayMicroverseDamage(value, recipe);
+        case "duration": return recipe.recipeType.name === "Microverse Mission" ? null : `${metadata.key}: ${isNaN(value) ? metadata.value : formatAmount(value)}`;
+        case "blacklistParallel": return value == 1 ? "Cannot be paralleled" : null;
+        case "updated_microverse": return value === 0 ? "Collapses Microverse" : `Projects: ${MicroverseTypeNames[value] ?? value} Microverse`;
+        case "keep_integrity": return value == 1 ? "Keeps integrity" : null;
         default: return `${metadata.key}: ${isNaN(value) ? metadata.value : formatAmount(value)}`;
     }
 }

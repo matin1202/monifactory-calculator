@@ -12,6 +12,14 @@ namespace Source
             "gtceu:casket",
         };
 
+        private static readonly Dictionary<string, int> MicroverseProjectorTiers = new()
+        {
+            ["monilabs:basic_microverse_projector"] = 1,
+            ["monilabs:advanced_microverse_projector"] = 2,
+            ["monilabs:elite_microverse_projector"] = 3,
+            ["monilabs:hyperbolic_microverse_projector"] = 4,
+        };
+
         public static void PreProcessPack(Repository repository)
         {
             Console.WriteLine("Adding fluid tooltips...");
@@ -108,6 +116,12 @@ namespace Source
                     mb.Sort((a, b) =>
                         a.metadata.First(md => md.key == "maxEnergyStorage").value
                             .CompareTo(b.metadata.First(md => md.key == "maxEnergyStorage").value));
+                }
+                else if (mb.Count > 1 && mb.All(m => MicroverseProjectorTiers.ContainsKey($"{m.mod}:{m.internalName}")))
+                {
+                    mb.Sort((a, b) =>
+                        MicroverseProjectorTiers[$"{a.mod}:{a.internalName}"]
+                            .CompareTo(MicroverseProjectorTiers[$"{b.mod}:{b.internalName}"]));
                 }
                 type.multiblocks.AddRange(mb);
                 type.defaultCrafter = type.singleblocks.FirstOrDefault(x => x != null)

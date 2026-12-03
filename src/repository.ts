@@ -486,6 +486,13 @@ export class OreDict extends RecipeObject
     }
 }
 
+const MICROVERSE_PROJECTOR_TIER: {[id:string]: number} = {
+    "i:monilabs:basic_microverse_projector:0": 1,
+    "i:monilabs:advanced_microverse_projector:0": 2,
+    "i:monilabs:elite_microverse_projector:0": 3,
+    "i:monilabs:hyperbolic_microverse_projector:0": 4,
+};
+
 export class RecipeType extends MemMappedObject
 {
     singleblocks:Item[];
@@ -499,6 +506,10 @@ export class RecipeType extends MemMappedObject
         this.multiblocks = this.GetArray(3, Item);
         if (this.multiblocks.length > 1 && this.multiblocks.every(item => item.MetadataByKey("maxEnergyStorage", 0) > 0)) {
             this.multiblocks.sort((a, b) => a.MetadataByKey("maxEnergyStorage", 0) - b.MetadataByKey("maxEnergyStorage", 0));
+        } else if (this.multiblocks.length > 1 && this.multiblocks.every(item => item.id in MICROVERSE_PROJECTOR_TIER)) {
+            this.multiblocks.sort((a, b) => MICROVERSE_PROJECTOR_TIER[a.id] - MICROVERSE_PROJECTOR_TIER[b.id]);
+            if (this.singleblocks.length === 0)
+                this.defaultCrafter = this.multiblocks[0];
         }
     }
 
