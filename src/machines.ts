@@ -402,6 +402,21 @@ const NO_OP:ModifierImpl = () => {};
 function addCoilChoice(builder:MachineBuilder) {
     builder.choices["coilTier"] = makeCoilChoice();
 }
+
+function applyEbfOverclock(builder:MachineBuilder) {
+    // Idempotent if both exported "ebf_oc" and crafterModifierRegistry run.
+    if (builder.overclocker === makeEbfOverclocker)
+        return;
+    builder.overclocker = makeEbfOverclocker;
+    builder.subtick = true;
+    // PARALLEL_HATCH runs before ebfOverclock in GTCEu, so both parallel
+    // count and OC budget use pre-discount EU/t.
+    builder.parallelLimitPowerFactors = [...builder.powerFactors];
+    builder.powerFactors.push(ebfPower);
+    addCoilChoice(builder);
+    // Hide coils that can't reach the recipe's required blast temperature.
+    builder.choices["coilTier"].minIndex = minCoilIndexForEbf;
+}
 function addParallelChoice(builder:MachineBuilder) {
     builder.choices["parallelHatch"] = makeParallelHatchChoice("Parallel Hatch", ParallelHatchTiers);
     builder.parallelFactors.push((_recipe, choices) => parallelHatchCount(ParallelHatchTiers, choices.parallelHatch));
@@ -531,6 +546,9 @@ const crafterModifierRegistry: {[id:string]: ModifierImpl} = {
     "monilabs:advanced_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 2 }),
     "monilabs:elite_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 3 }),
     "monilabs:hyperbolic_microverse_projector": makeMicroverseProjectorModifier({ projectorTier: 4, hasParallelHatch: true }),
+    "gtceu:mega_blast_furnace": applyEbfOverclock,
+    "gtceu:alloy_blast_smelter": applyEbfOverclock,
+    "gtceu:mega_alloy_blast_smelter": applyEbfOverclock,
 };
 
 // Maps each known modifier id to the contribution it makes to a machine.
@@ -567,13 +585,7 @@ const modifierRegistry: {[id:string]: ModifierImpl} = {
     "bulking": addBulkingChoice,
 
     // --- Coil-based specialised overclocks ---
-    "ebf_oc": builder => {
-        builder.overclocker = makeEbfOverclocker;
-        builder.powerFactors.push(ebfPower);
-        addCoilChoice(builder);
-        // Hide coils that can't reach the recipe's required blast temperature.
-        builder.choices["coilTier"].minIndex = minCoilIndexForEbf;
-    },
+    "ebf_oc": applyEbfOverclock,
     "cracker_oc": builder => {
         builder.overclocker = StandardOverclocker.onlyNormal();
         addCoilChoice(builder);
@@ -913,6 +925,17 @@ function makeCombustionMachine(spec:CombustionSpec):Machine {
     };
 }
 
+// Fixed-output generator multiblocks (e.g. Naquadah Reactors): run at their
+// recipe's fixed tier and amperage with no voltage overclocking or parallel hatch.
+const fixedOutputGeneratorMachine:Machine = {
+    overclocker: NullOverclocker.instance,
+    speed: 1,
+    power: 1,
+    parallels: 1,
+    fixedVoltageTier: (recipe) => recipe.recipe?.gtRecipe.voltageTier ?? recipe.voltageTier,
+    ignoreParallelLimit: true,
+};
+
 // Crafters whose machine cannot be derived from modifiers. Keyed by the binary
 // item id (i:<mod>:<internalName>:<damage>).
 const customMachineRegistry:{[crafterId:string]: (crafter:Item) => Machine} = {
@@ -921,6 +944,8 @@ const customMachineRegistry:{[crafterId:string]: (crafter:Item) => Machine} = {
     "i:gtceu:plasma_large_turbine:0": () => makeTurbineMachine({ controllerTier: 5, baseProduction: 16384, parallelBonus: 1 }),
     "i:gtceu:large_combustion_engine:0": () => makeCombustionMachine({ voltageTier: TIER_EV, baseProduction: 2048, boostMultiplier: 3, boostFluid: "Oxygen Gas" }),
     "i:gtceu:extreme_combustion_engine:0": () => makeCombustionMachine({ voltageTier: TIER_IV, baseProduction: 8192, boostMultiplier: 4, boostFluid: "Liquid Oxygen" }),
+    "i:gtceu:naquadah_reactor:0": () => fixedOutputGeneratorMachine,
+    "i:gtceu:large_naquadah_reactor:0": () => fixedOutputGeneratorMachine,
 };
 
 // Builds (and memoizes) the Machine for a given multiblock crafter from its

@@ -1,5 +1,5 @@
 import { SearchQuery } from "./searchQuery.js";
-import { SetCoilTiers, CoilTier, SetRotorHolders, RotorHolderTier, SetTurbineRotors, TurbineRotor, SetParallelHatchTiers, SetAbsoluteParallelHatchTiers, ParallelHatchTier, stripFormatting } from "./utils.js";
+import { SetCoilTiers, CoilTier, SetRotorHolders, RotorHolderTier, SetTurbineRotors, TurbineRotor, SetParallelHatchTiers, SetAbsoluteParallelHatchTiers, ParallelHatchTier, stripFormatting, voltageTier } from "./utils.js";
 
 const charCodeItem = "i".charCodeAt(0);
 const charCodeFluid = "f".charCodeAt(0);
@@ -526,8 +526,20 @@ class GtRecipe extends MemMappedObject
     get durationTicks():number {return this.GetInt(1);}
     get durationSeconds():number {return this.GetInt(1) / 20;}
     get durationMinutes():number {return this.GetInt(1) / (20 * 60);}
-    get amperage():number {return this.GetInt(2);}
-    get voltageTier():number {return this.GetInt(3);}
+    amperageOverride: number | undefined;
+    get amperage():number {
+        const stored = this.GetInt(2);
+        return stored > 1 ? stored : (this.amperageOverride ?? stored);
+    }
+    get voltageTier():number {
+        const voltage = this.voltage;
+        if (voltage < 0) {
+            const absVoltage = Math.abs(voltage);
+            const tier = voltageTier.findIndex(t => absVoltage <= t.voltage);
+            return tier >= 0 ? tier : voltageTier.length - 1;
+        }
+        return this.GetInt(3);
+    }
     get metadata():GtRecipeMetadata[] {return this.GetArray(4, GtRecipeMetadata);}
     get circuitConflicts():number {return this.GetInt(5);}
 
@@ -593,10 +605,32 @@ export type RecipeInOut =
 
 const RecipeIoTypePrototypes:IMemMappedObjectPrototype<RecipeObject>[] = [Item, OreDict, Fluid, OreDict, Item, Fluid];
 
+// Monifactory's naquadah_reactor.js uses multi-amp .EUt(-V[tier], amps), which the
+// recipe exporter omitted (storing amperage = 1). PR #2872 buffed small Naquadah
+// Reactor from (2A/24000t, 4A/12000t) to (4A/24000t, 16A/8000t).
+const RECIPE_AMPERAGE_OVERRIDES: { [recipeId: string]: (repo: Repository, gt: GtRecipe) => number } = {
+    "r:kubejs:naquadah_reactor/process_naquadah_1": (repo) => {
+        const rod3 = repo.GetById<Recipe>("r:kubejs:naquadah_reactor/process_naquadah_3");
+        return rod3 && rod3.gtRecipe.durationTicks <= 8000 ? 4 : 2;
+    },
+    "r:kubejs:naquadah_reactor/process_naquadah_3": (_repo, gt) => gt.durationTicks <= 8000 ? 16 : 4,
+    "r:kubejs:large_naquadah_reactor/process_crude_fuel": () => 24,
+    "r:kubejs:large_naquadah_reactor/process_fuel": () => 32,
+    "r:kubejs:large_naquadah_reactor/process_superfuel": () => 64,
+};
+
 export class Recipe extends SearchableObject
 {
     readonly recipeType:RecipeType = this.GetObject(6, RecipeType);
-    get gtRecipe():GtRecipe {return this.GetObject(7, GtRecipe)}
+    get gtRecipe():GtRecipe {
+        const gt = this.GetObject(7, GtRecipe);
+        if (gt && gt.amperageOverride === undefined) {
+            const override = RECIPE_AMPERAGE_OVERRIDES[this.id];
+            if (override)
+                gt.amperageOverride = override(this.repository, gt);
+        }
+        return gt;
+    }
     private computedIo:RecipeInOut[] | undefined;
 
     get items():RecipeInOut[] { return this.computedIo ?? (this.computedIo = this.ComputeItems());}

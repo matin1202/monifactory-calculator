@@ -35,9 +35,10 @@ public static class VoltageTiers
 
     public static int GetVoltageTierFromRaw(long voltage)
     {
+        long absVoltage = Math.Abs(voltage);
         for (var tier = 0; tier < tierVoltageCaps.Length; tier++)
         {
-            if (voltage <= tierVoltageCaps[tier])
+            if (absVoltage <= tierVoltageCaps[tier])
                 return tier;
         }
         return tierVoltageCaps.Length - 1;
