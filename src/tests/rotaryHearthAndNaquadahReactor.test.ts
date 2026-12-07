@@ -176,81 +176,86 @@ describe.each(modes)('Rotary Hearth Furnace & Naquadah Reactor (%s)', (mode) => 
     });
 
     describe('Naquadah Reactor & Large Naquadah Reactor', () => {
-        it('derives the correct positive voltageTier for negative-voltage generator recipes', () => {
-            expect(Repository.current.GetById<Recipe>(NAQ_ROD_1_ID)!.gtRecipe.voltageTier).toBe(TIER_ZPM);
-            expect(Repository.current.GetById<Recipe>(NAQ_ROD_3_ID)!.gtRecipe.voltageTier).toBe(TIER_ZPM);
-            expect(Repository.current.GetById<Recipe>(LARGE_NAQ_CRUDE_ID)!.gtRecipe.voltageTier).toBe(TIER_UV);
-            expect(Repository.current.GetById<Recipe>(LARGE_NAQ_FUEL_ID)!.gtRecipe.voltageTier).toBe(TIER_UHV);
-            expect(Repository.current.GetById<Recipe>(LARGE_NAQ_SUPER_ID)!.gtRecipe.voltageTier).toBe(TIER_UHV);
+        it('derives the correct voltageTier and multi-amp amperage for Naquadah Reactor recipes', () => {
+            const rod1 = Repository.current.GetById<Recipe>(NAQ_ROD_1_ID)!.gtRecipe;
+            const rod3 = Repository.current.GetById<Recipe>(NAQ_ROD_3_ID)!.gtRecipe;
+            const crude = Repository.current.GetById<Recipe>(LARGE_NAQ_CRUDE_ID)!.gtRecipe;
+            const fuel = Repository.current.GetById<Recipe>(LARGE_NAQ_FUEL_ID)!.gtRecipe;
+            const superfuel = Repository.current.GetById<Recipe>(LARGE_NAQ_SUPER_ID)!.gtRecipe;
+
+            expect(rod1.voltageTier).toBe(TIER_ZPM);
+            expect(rod3.voltageTier).toBe(TIER_ZPM);
+            expect(crude.voltageTier).toBe(TIER_UV);
+            expect(fuel.voltageTier).toBe(TIER_UHV);
+            expect(superfuel.voltageTier).toBe(TIER_UHV);
+
+            expect(rod1.amperage).toBe(mode === 'hard' ? 4 : 2);
+            expect(rod3.amperage).toBe(mode === 'hard' ? 16 : 4);
+            expect(crude.amperage).toBe(24);
+            expect(fuel.amperage).toBe(32);
+            expect(superfuel.amperage).toBe(64);
         });
 
-        it('hides parallelHatch choice on Naquadah Reactor and Large Naquadah Reactor', () => {
+        it('configures Naquadah Reactors as fixed-tier generators without parallelHatch', () => {
             for (const id of [NAQUADAH_REACTOR_ID, LARGE_NAQUADAH_REACTOR_ID]) {
                 const crafter = Repository.current.GetById<Item>(id)!;
                 const machine = BuildMachineFromCrafter(crafter, null as any);
+                expect(machine.fixedVoltageTier).toBeDefined();
                 expect(machine.choices?.parallelHatch).toBeUndefined();
             }
         });
 
-        it('scales Naquadah Reactor parallels and output by 4x per tier above ZPM while preserving EU per fuel', () => {
-            const zpm = solveRecipe(NAQ_ROD_1_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: TIER_ZPM });
-            const uv = solveRecipe(NAQ_ROD_1_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: TIER_UV });
-            const uhv = solveRecipe(NAQ_ROD_1_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: TIER_UHV });
+        it('runs Naquadah Reactor at fixed ZPM tier with multi-amp output and no overclocking', () => {
+            const expectedRod1Amps = mode === 'hard' ? 4 : 2;
+            const expectedRod3Amps = mode === 'hard' ? 16 : 4;
 
-            expect(zpm.parallels).toBe(1);
-            expect(zpm.overclockFactor).toBe(1);
-            expect(zpm.powerFactor).toBe(1);
-            expect(euPerTick(zpm)).toBe(-131072);
-            expect(zpm.flow.energy[TIER_ZPM]).toBeCloseTo(-131072, 3);
+            for (const requestedTier of [TIER_LV, TIER_ZPM, TIER_UV, TIER_UHV]) {
+                const rod1 = solveRecipe(NAQ_ROD_1_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: requestedTier });
+                expect(rod1.voltageTier).toBe(TIER_ZPM);
+                expect(rod1.parallels).toBe(1);
+                expect(rod1.overclockFactor).toBe(1);
+                expect(rod1.overclockTiers).toBe(0);
+                expect(rod1.powerFactor).toBe(expectedRod1Amps);
+                expect(euPerTick(rod1)).toBe(-131072 * expectedRod1Amps);
+                expect(rod1.flow.energy[TIER_ZPM]).toBeCloseTo(-131072 * expectedRod1Amps, 3);
+            }
 
-            expect(uv.parallels).toBe(4);
-            expect(uv.overclockFactor).toBe(4);
-            expect(uv.powerFactor).toBe(1);
-            expect(euPerTick(uv)).toBe(-524288);
-            expect(uv.flow.energy[TIER_UV]).toBeCloseTo(-524288, 3);
-            expect(uv.recipesPerMinute).toBeCloseTo(zpm.recipesPerMinute * 4, 6);
-
-            expect(uhv.parallels).toBe(16);
-            expect(uhv.overclockFactor).toBe(16);
-            expect(uhv.powerFactor).toBe(1);
-            expect(euPerTick(uhv)).toBe(-2097152);
-            expect(uhv.flow.energy[TIER_UHV]).toBeCloseTo(-2097152, 3);
-            expect(uhv.recipesPerMinute).toBeCloseTo(zpm.recipesPerMinute * 16, 6);
+            const rod3 = solveRecipe(NAQ_ROD_3_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: TIER_UV });
+            expect(rod3.voltageTier).toBe(TIER_ZPM);
+            expect(rod3.parallels).toBe(1);
+            expect(rod3.overclockFactor).toBe(1);
+            expect(rod3.powerFactor).toBe(expectedRod3Amps);
+            expect(euPerTick(rod3)).toBe(-131072 * expectedRod3Amps);
+            expect(rod3.flow.energy[TIER_ZPM]).toBeCloseTo(-131072 * expectedRod3Amps, 3);
         });
 
-        it('clamps stale lower voltageTier (e.g. LV) up to the recipe minimum tier', () => {
-            const clamped = solveRecipe(NAQ_ROD_1_ID, { crafter: NAQUADAH_REACTOR_ID, voltageTier: TIER_LV });
-            expect(clamped.voltageTier).toBe(TIER_ZPM);
-            expect(clamped.parallels).toBe(1);
-            expect(euPerTick(clamped)).toBe(-131072);
-        });
+        it('runs Large Naquadah Reactor at fixed tier with 24A/32A/64A output and no overclocking', () => {
+            const crude = solveRecipe(LARGE_NAQ_CRUDE_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UEV });
+            expect(crude.voltageTier).toBe(TIER_UV);
+            expect(crude.parallels).toBe(1);
+            expect(crude.overclockFactor).toBe(1);
+            expect(crude.overclockTiers).toBe(0);
+            expect(crude.powerFactor).toBe(24);
+            expect(euPerTick(crude)).toBe(-524288 * 24);
+            expect(crude.flow.energy[TIER_UV]).toBeCloseTo(-12582912, 3);
 
-        it('scales Large Naquadah Reactor output and fuel consumption by 4x per higher voltage tier', () => {
-            const crudeUv = solveRecipe(LARGE_NAQ_CRUDE_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UV });
-            const crudeUhv = solveRecipe(LARGE_NAQ_CRUDE_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UHV });
-            const crudeUev = solveRecipe(LARGE_NAQ_CRUDE_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UEV });
+            const fuel = solveRecipe(LARGE_NAQ_FUEL_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UEV });
+            expect(fuel.voltageTier).toBe(TIER_UHV);
+            expect(fuel.parallels).toBe(1);
+            expect(fuel.overclockFactor).toBe(1);
+            expect(fuel.overclockTiers).toBe(0);
+            expect(fuel.powerFactor).toBe(32);
+            expect(euPerTick(fuel)).toBe(-2097152 * 32);
+            expect(fuel.flow.energy[TIER_UHV]).toBeCloseTo(-67108864, 3);
 
-            expect(crudeUv.parallels).toBe(1);
-            expect(crudeUv.powerFactor).toBe(1);
-            expect(euPerTick(crudeUv)).toBe(-524288);
-
-            expect(crudeUhv.parallels).toBe(4);
-            expect(crudeUhv.powerFactor).toBe(1);
-            expect(euPerTick(crudeUhv)).toBe(-2097152);
-            expect(crudeUhv.recipesPerMinute).toBeCloseTo(crudeUv.recipesPerMinute * 4, 6);
-
-            expect(crudeUev.parallels).toBe(16);
-            expect(crudeUev.powerFactor).toBe(1);
-            expect(euPerTick(crudeUev)).toBe(-8388608);
-            expect(crudeUev.recipesPerMinute).toBeCloseTo(crudeUv.recipesPerMinute * 16, 6);
-
-            const fuelUhv = solveRecipe(LARGE_NAQ_FUEL_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UHV });
-            const fuelUev = solveRecipe(LARGE_NAQ_FUEL_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_UEV });
-            expect(fuelUhv.parallels).toBe(1);
-            expect(euPerTick(fuelUhv)).toBe(-2097152);
-            expect(fuelUev.parallels).toBe(4);
-            expect(fuelUev.powerFactor).toBe(1);
-            expect(euPerTick(fuelUev)).toBe(-8388608);
+            const superfuel = solveRecipe(LARGE_NAQ_SUPER_ID, { crafter: LARGE_NAQUADAH_REACTOR_ID, voltageTier: TIER_LV });
+            expect(superfuel.voltageTier).toBe(TIER_UHV);
+            expect(superfuel.parallels).toBe(1);
+            expect(superfuel.overclockFactor).toBe(1);
+            expect(superfuel.overclockTiers).toBe(0);
+            expect(superfuel.powerFactor).toBe(64);
+            expect(euPerTick(superfuel)).toBe(-2097152 * 64);
+            expect(superfuel.flow.energy[TIER_UHV]).toBeCloseTo(-134217728, 3);
         });
     });
 });

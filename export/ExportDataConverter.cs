@@ -48,6 +48,17 @@ namespace Source
             ["gtceu:mega_alloy_blast_smelter"] = new[] { "ebf_oc", "subtick" },
         };
 
+        // Multi-amp generator recipes whose amperage was omitted by the exporter.
+        private static int GetRecipeAmperage(RecipeJson rj) => rj.id switch
+        {
+            "kubejs:naquadah_reactor/process_naquadah_1" => 4,
+            "kubejs:naquadah_reactor/process_naquadah_3" => rj.duration <= 8000 ? 16 : 4,
+            "kubejs:large_naquadah_reactor/process_crude_fuel" => 24,
+            "kubejs:large_naquadah_reactor/process_fuel" => 32,
+            "kubejs:large_naquadah_reactor/process_superfuel" => 64,
+            _ => 1,
+        };
+
         // Vanilla furnace recipe types run in GT machines at a fixed energy cost,
         // independent of the vanilla recipe. The recipe's own duration is used as the
         // cook time when present; otherwise these defaults apply. Keyed by fullTypeName.
@@ -363,7 +374,7 @@ namespace Source
                             {
                                 voltage = (int)Math.Min(rj.voltage, int.MaxValue),
                                 durationTicks = rj.duration,
-                                amperage = 1,
+                                amperage = GetRecipeAmperage(rj),
                                 voltageTier = VoltageTiers.GetVoltageTierFromRaw(rj.voltage),
                                 metadata = BuildRecipeMetadata(rj.data, rj.id),
                             };

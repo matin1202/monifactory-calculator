@@ -925,6 +925,17 @@ function makeCombustionMachine(spec:CombustionSpec):Machine {
     };
 }
 
+// Fixed-output generator multiblocks (e.g. Naquadah Reactors): run at their
+// recipe's fixed tier and amperage with no voltage overclocking or parallel hatch.
+const fixedOutputGeneratorMachine:Machine = {
+    overclocker: NullOverclocker.instance,
+    speed: 1,
+    power: 1,
+    parallels: 1,
+    fixedVoltageTier: (recipe) => recipe.recipe?.gtRecipe.voltageTier ?? recipe.voltageTier,
+    ignoreParallelLimit: true,
+};
+
 // Crafters whose machine cannot be derived from modifiers. Keyed by the binary
 // item id (i:<mod>:<internalName>:<damage>).
 const customMachineRegistry:{[crafterId:string]: (crafter:Item) => Machine} = {
@@ -933,8 +944,8 @@ const customMachineRegistry:{[crafterId:string]: (crafter:Item) => Machine} = {
     "i:gtceu:plasma_large_turbine:0": () => makeTurbineMachine({ controllerTier: 5, baseProduction: 16384, parallelBonus: 1 }),
     "i:gtceu:large_combustion_engine:0": () => makeCombustionMachine({ voltageTier: TIER_EV, baseProduction: 2048, boostMultiplier: 3, boostFluid: "Oxygen Gas" }),
     "i:gtceu:extreme_combustion_engine:0": () => makeCombustionMachine({ voltageTier: TIER_IV, baseProduction: 8192, boostMultiplier: 4, boostFluid: "Liquid Oxygen" }),
-    "i:gtceu:naquadah_reactor:0": () => tieredGeneratorMachine,
-    "i:gtceu:large_naquadah_reactor:0": () => tieredGeneratorMachine,
+    "i:gtceu:naquadah_reactor:0": () => fixedOutputGeneratorMachine,
+    "i:gtceu:large_naquadah_reactor:0": () => fixedOutputGeneratorMachine,
 };
 
 // Builds (and memoizes) the Machine for a given multiblock crafter from its
