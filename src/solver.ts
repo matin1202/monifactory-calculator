@@ -156,6 +156,9 @@ function PreProcessRecipe(recipeModel:RecipeModel, model:Model, collection:LinkC
                     : availableTiers[0];
             }
         }
+        if (recipeTypeUsesEnergy && machineInfo.fixedVoltageTier === undefined && recipeModel.voltageTier < gtRecipe.voltageTier) {
+            recipeModel.voltageTier = gtRecipe.voltageTier;
+        }
         if (machineInfo.fixedVoltageTier !== undefined) {
             recipeModel.voltageTier = GetParameter(machineInfo.fixedVoltageTier, recipeModel)!;
         }
@@ -167,7 +170,10 @@ function PreProcessRecipe(recipeModel:RecipeModel, model:Model, collection:LinkC
         const parallelEnergyModifier = machineInfo.parallelLimitPower === undefined
             ? energyModifier
             : GetParameter(machineInfo.parallelLimitPower, recipeModel);
-        let maxParallels = machineInfo.ignoreParallelLimit ? machineParallels : Math.max(1, Math.floor(actualVoltage / (gtRecipe.voltage * parallelEnergyModifier * amperage)));
+        const recipeVoltage = Math.abs(gtRecipe.voltage);
+        let maxParallels = machineInfo.ignoreParallelLimit || recipeVoltage <= 0
+            ? machineParallels
+            : Math.max(1, Math.floor(actualVoltage / (recipeVoltage * parallelEnergyModifier * amperage)));
         let parallels = Math.min(maxParallels, machineParallels);
         let overclockBaseTier = gtRecipe.voltageTier;
         if (machineInfo.overclockBaseVoltage !== undefined) {

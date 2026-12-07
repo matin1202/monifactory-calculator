@@ -43,6 +43,9 @@ namespace Source
         private static readonly Dictionary<string, string[]> HardcodedRecipeModifiers = new()
         {
             ["gtceu:electric_blast_furnace"] = new[] { "subtick" }, // heatingCoilOC applies subtick parallels in GTCEu
+            ["gtceu:mega_blast_furnace"] = new[] { "ebf_oc", "subtick" },
+            ["gtceu:alloy_blast_smelter"] = new[] { "ebf_oc", "subtick" },
+            ["gtceu:mega_alloy_blast_smelter"] = new[] { "ebf_oc", "subtick" },
         };
 
         // Vanilla furnace recipe types run in GT machines at a fixed energy cost,

@@ -1,5 +1,5 @@
 import { SearchQuery } from "./searchQuery.js";
-import { SetCoilTiers, CoilTier, SetRotorHolders, RotorHolderTier, SetTurbineRotors, TurbineRotor, SetParallelHatchTiers, SetAbsoluteParallelHatchTiers, ParallelHatchTier, stripFormatting } from "./utils.js";
+import { SetCoilTiers, CoilTier, SetRotorHolders, RotorHolderTier, SetTurbineRotors, TurbineRotor, SetParallelHatchTiers, SetAbsoluteParallelHatchTiers, ParallelHatchTier, stripFormatting, voltageTier } from "./utils.js";
 
 const charCodeItem = "i".charCodeAt(0);
 const charCodeFluid = "f".charCodeAt(0);
@@ -527,7 +527,15 @@ class GtRecipe extends MemMappedObject
     get durationSeconds():number {return this.GetInt(1) / 20;}
     get durationMinutes():number {return this.GetInt(1) / (20 * 60);}
     get amperage():number {return this.GetInt(2);}
-    get voltageTier():number {return this.GetInt(3);}
+    get voltageTier():number {
+        const voltage = this.voltage;
+        if (voltage < 0) {
+            const absVoltage = Math.abs(voltage);
+            const tier = voltageTier.findIndex(t => absVoltage <= t.voltage);
+            return tier >= 0 ? tier : voltageTier.length - 1;
+        }
+        return this.GetInt(3);
+    }
     get metadata():GtRecipeMetadata[] {return this.GetArray(4, GtRecipeMetadata);}
     get circuitConflicts():number {return this.GetInt(5);}
 
