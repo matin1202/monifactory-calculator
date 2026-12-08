@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="assets/styles/menu.css">
     <link rel="stylesheet" href="assets/styles/format.css">
     <link rel="stylesheet" href="assets/styles/mobile.css">
+    <link rel="stylesheet" href="assets/styles/flowchart.css">
     <link rel="icon" href="assets/images/favicon.png" type="image/png">
     <style id="item-icon-highlight-style"></style>
     <style id="item-icon-search-style"></style>
@@ -31,6 +32,7 @@
             <span class="text-small">For Monifactory version 0.13.8.</span>
             <div class="menu-links">
                 <a href="#" id="nei-link">NEI</a>
+                <a href="#" id="flowchart-link">Flowchart</a>
             </div>
             <label class="menu-difficulty">
                 Recipes:
@@ -54,18 +56,68 @@
                 </div>
             </div>
         </div>
-        <div id="recipe-list">
-            <div class="status-message"></div>
-            <div class="header"><h2>Products: <span class="text-small">(You can use negative amounts for input goal)</span></h2></div>
-            <div class="product-items"></div>
-            <div class="header"><h2>Recipes:</h2></div>
-            <div class="recipe-list"></div>
-            <span class="text-small" style="color: #666;">
-                All icons and related materials featured on this website are the property of their respective copyright holders. 
-                This site does not claim ownership of these materials. They are used here for informational and illustrative purposes only. 
-                All trademarks and copyrights belong to their respective owners. 
-                Font used: <a href="https://www.fontspace.com/f77-minecraft-font-f30628">F77 Minecraft by 123467</a>
-            </span>
+        <div id="workspace">
+            <div class="workspace-tabs" role="tablist" aria-label="Workspace View">
+                <button type="button" class="workspace-tab active" data-view="recipes" role="tab" aria-selected="true">Recipes</button>
+                <button type="button" class="workspace-tab" data-view="flowchart" role="tab" aria-selected="false">Flowchart</button>
+            </div>
+            <div id="recipe-list">
+                <div class="status-message"></div>
+                <div class="header"><h2>Products: <span class="text-small">(You can use negative amounts for input goal)</span></h2></div>
+                <div class="product-items"></div>
+                <div class="header"><h2>Recipes:</h2></div>
+                <div class="recipe-list"></div>
+                <span class="text-small" style="color: #666;">
+                    All icons and related materials featured on this website are the property of their respective copyright holders. 
+                    This site does not claim ownership of these materials. They are used here for informational and illustrative purposes only. 
+                    All trademarks and copyrights belong to their respective owners. 
+                    Font used: <a href="https://www.fontspace.com/f77-minecraft-font-f30628">F77 Minecraft by 123467</a>
+                </span>
+            </div>
+            <div id="flowchart-view" class="hidden">
+                <div class="fc-products-bar"></div>
+                <div class="fc-toolbar">
+                    <div class="fc-toolbar-group">
+                        <button type="button" class="fc-btn fc-btn-primary" data-fc-action="add_recipe">+ Recipe</button>
+                        <button type="button" class="fc-btn" data-fc-action="add_group">+ Group</button>
+                        <select class="fc-toolbar-select" data-fc-action="time_unit" aria-label="Time unit">
+                            <option value="hour">Hours</option>
+                            <option value="min">Minutes</option>
+                            <option value="sec">Seconds</option>
+                            <option value="tick">Ticks</option>
+                        </select>
+                    </div>
+                    <div class="fc-toolbar-group">
+                        <button type="button" class="fc-btn" data-fc-action="toggle_play" aria-pressed="false">❚❚ Pause</button>
+                        <select class="fc-toolbar-select" data-fc-action="speed" aria-label="Animation speed">
+                            <option value="0.5">0.5x</option>
+                            <option value="1" selected>1x</option>
+                            <option value="2">2x</option>
+                        </select>
+                    </div>
+                    <div class="fc-toolbar-group">
+                        <button type="button" class="fc-btn" data-fc-action="zoom_out" title="Zoom Out">-</button>
+                        <span class="fc-zoom-label">100%</span>
+                        <button type="button" class="fc-btn" data-fc-action="zoom_in" title="Zoom In">+</button>
+                        <button type="button" class="fc-btn" data-fc-action="zoom_fit" title="Fit to View">Fit</button>
+                        <button type="button" class="fc-btn" data-fc-action="copy_mermaid" title="Copy example.md-style Mermaid source">Copy Mermaid</button>
+                    </div>
+                </div>
+                <div class="fc-legend-bar"></div>
+                <div class="fc-body">
+                    <div class="fc-viewport">
+                        <div class="fc-bg-world">
+                            <svg class="fc-svg-layer"></svg>
+                        </div>
+                        <canvas class="fc-fx-canvas" aria-hidden="true"></canvas>
+                        <div class="fc-fg-world">
+                            <div class="fc-nodes-layer"></div>
+                        </div>
+                        <div class="fc-empty-state hidden"></div>
+                    </div>
+                    <aside class="fc-inspector hidden" aria-label="Flowchart Inspector"></aside>
+                </div>
+            </div>
         </div>
         <div class="search-container">
             <input type="text" id="recipe-search" placeholder="Search...">
