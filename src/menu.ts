@@ -512,7 +512,7 @@ menu.addEventListener('click', (e: MouseEvent): void => {
     if (!smallScreenQuery.matches)
         return;
     const target = e.target as HTMLElement;
-    if (target.closest('.page-button, #nei-link')) {
+    if (target.closest('.page-button, #nei-link, #flowchart-link')) {
         menu.classList.remove('visible');
     }
 });

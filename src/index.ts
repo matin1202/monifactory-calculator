@@ -36,7 +36,8 @@ try {
         import("./tooltip.js"),
         import("./nei.js"),
         import("./menu.js"),
-        import("./recipeList.js")
+        import("./recipeList.js"),
+        import("./flowchart/flowchartView.js")
     ]);
     let page = await import("./page.js");
     page.UpdateProject();

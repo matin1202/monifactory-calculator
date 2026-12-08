@@ -577,7 +577,9 @@ export class RecipeList {
             // Create the CSS rule for all matched items
             const cssRule = matchedIds.length > 0 
                 ? matchedIds.map(id => `item-icon[data-id="${id}"]`).join(',\n') + 
-                  ` {\n    box-shadow: 0 0 0 2px #ee6b6e;\n    background-color: #ee6b6e20;\n}`
+                  ` {\n    box-shadow: 0 0 0 2px #ee6b6e;\n    background-color: #ee6b6e20;\n}\n` +
+                  matchedIds.map(id => `.fc-pin[data-goods-id="${id}"]`).join(',\n') +
+                  ` {\n    box-shadow: inset 0 0 0 1.5px #ee6b6e;\n    background-color: rgba(238, 107, 110, 0.25);\n}`
                 : '';
             
             // Update the style element
