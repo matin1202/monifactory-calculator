@@ -27,6 +27,7 @@ import {
     removeProductFromPage,
     renameGroup,
     replaceRecipe,
+    resetFlowchartPositions,
     setRecipeCrafter,
     setRecipeFixedCrafterCount,
     setRecipeMachineChoice,
@@ -46,6 +47,7 @@ import {
     FlowchartGraph,
     FlowchartNode,
     LayoutResult,
+    LayoutSubgraph,
 } from "./types.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -152,6 +154,29 @@ export class FlowchartView {
     private isPanning: boolean = false;
     private panMoved: boolean = false;
     private panDownTarget: HTMLElement | null = null;
+    // Dragging a wire out of a pin dot to add a connected recipe
+    private wireDrag: {
+        pointerId: number;
+        pin: BlueprintPin;
+        groupIid: number;
+        startX: number;
+        startY: number;
+        downX: number;
+        downY: number;
+        moved: boolean;
+        pathEl: SVGPathElement;
+    } | null = null;
+    // Dragging a machine node to a user-chosen position (saved on the RecipeModel)
+    private nodeDrag: {
+        pointerId: number;
+        model: RecipeModel;
+        grabDx: number;
+        grabDy: number;
+        downX: number;
+        downY: number;
+        moved: boolean;
+    } | null = null;
+    private nodeDragRafId: number = 0;
     private panStartX: number = 0;
     private panStartY: number = 0;
     private panStartTx: number = 0;
@@ -319,6 +344,9 @@ export class FlowchartView {
                 case "copy_mermaid":
                     this.copyMermaidToClipboard();
                     break;
+                case "reset_layout":
+                    resetFlowchartPositions(page.rootGroup);
+                    break;
             }
         });
 
@@ -395,6 +423,35 @@ export class FlowchartView {
                 return;
             }
 
+            const dotEl = target.closest(".fc-pin-dot") as HTMLElement | null;
+            if (dotEl && this.activePointers.size === 0 && !this.wireDrag) {
+                const pinEl = dotEl.closest(".fc-pin") as HTMLElement | null;
+                const entry = pinEl?.dataset.pinId ? this.pinMap.get(pinEl.dataset.pinId) : undefined;
+                if (pinEl && entry) {
+                    this.startWireDrag(e, dotEl, pinEl, entry.node, entry.pin);
+                    return;
+                }
+            }
+
+            const nodeEl = target.closest(".fc-node") as HTMLElement | null;
+            if (nodeEl && this.activePointers.size === 0 && !this.nodeDrag) {
+                const ln = this.currentLayout?.nodeMap.get(nodeEl.dataset.nodeId ?? "");
+                const res = ln?.node.recipeModelIid !== undefined ? GetByIid(ln.node.recipeModelIid) : null;
+                if (ln && res?.current instanceof RecipeModel) {
+                    const grab = this.clientToWorld(e.clientX, e.clientY);
+                    this.nodeDrag = {
+                        pointerId: e.pointerId,
+                        model: res.current,
+                        grabDx: grab.x - ln.x,
+                        grabDy: grab.y - ln.y,
+                        downX: e.clientX,
+                        downY: e.clientY,
+                        moved: false,
+                    };
+                    return;
+                }
+            }
+
             this.panDownTarget = target;
             this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -423,6 +480,14 @@ export class FlowchartView {
         });
 
         this.viewportEl.addEventListener("pointermove", e => {
+            if (this.wireDrag?.pointerId === e.pointerId) {
+                this.updateWireDrag(e);
+                return;
+            }
+            if (this.nodeDrag?.pointerId === e.pointerId) {
+                this.updateNodeDrag(e);
+                return;
+            }
             if (!this.activePointers.has(e.pointerId)) return;
             this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -462,6 +527,14 @@ export class FlowchartView {
         });
 
         const endPointer = (e: PointerEvent) => {
+            if (this.wireDrag?.pointerId === e.pointerId) {
+                this.endWireDrag(e);
+                return;
+            }
+            if (this.nodeDrag?.pointerId === e.pointerId) {
+                this.endNodeDrag(e);
+                return;
+            }
             if (!this.activePointers.has(e.pointerId)) return;
             const wasMoved = this.panMoved;
             const downTarget = this.panDownTarget;
@@ -491,11 +564,168 @@ export class FlowchartView {
 
         this.viewportEl.addEventListener("pointerup", endPointer);
         this.viewportEl.addEventListener("pointercancel", endPointer);
+
+        // Double-click on empty canvas → add a recipe to the innermost group under the cursor
+        this.viewportEl.addEventListener("dblclick", e => {
+            if (!page || this.panMoved) return;
+            const target = e.target as HTMLElement;
+            if (target.closest(".fc-node, .fc-subgraph-header, .fc-edge-hit, button, input, select, a, #tooltip")) {
+                return;
+            }
+            e.preventDefault();
+            const pt = this.clientToWorld(e.clientX, e.clientY);
+            let hit: LayoutSubgraph | null = null;
+            for (const lsg of this.currentLayout?.subgraphs ?? []) {
+                const inside =
+                    pt.x >= lsg.x && pt.x <= lsg.x + lsg.width && pt.y >= lsg.y && pt.y <= lsg.y + lsg.height;
+                if (inside && (!hit || lsg.subgraph.depth > hit.subgraph.depth)) hit = lsg;
+            }
+            const groupIid = hit?.subgraph.groupIid ?? page.rootGroup.iid;
+            this.addRecipeForGoods(null, ShowNeiMode.Production, groupIid);
+        });
+    }
+
+    private clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
+        const rect = this.viewportEl.getBoundingClientRect();
+        return {
+            x: (clientX - rect.left - this.tx) / this.scale,
+            y: (clientY - rect.top - this.ty) / this.scale,
+        };
+    }
+
+    private startWireDrag(
+        e: PointerEvent,
+        dotEl: HTMLElement,
+        pinEl: HTMLElement,
+        node: FlowchartNode,
+        pin: BlueprintPin
+    ): void {
+        const dotRect = dotEl.getBoundingClientRect();
+        const start = this.clientToWorld(dotRect.left + dotRect.width / 2, dotRect.top + dotRect.height / 2);
+        const pathEl = document.createElementNS(SVG_NS, "path");
+        pathEl.setAttribute("class", "fc-wire-drag");
+        HideTooltip(pinEl);
+        this.wireDrag = {
+            pointerId: e.pointerId,
+            pin,
+            groupIid: node.groupIid,
+            startX: start.x,
+            startY: start.y,
+            downX: e.clientX,
+            downY: e.clientY,
+            moved: false,
+            pathEl,
+        };
+    }
+
+    private updateWireDrag(e: PointerEvent): void {
+        const drag = this.wireDrag!;
+        if (!drag.moved) {
+            if (Math.abs(e.clientX - drag.downX) <= 4 && Math.abs(e.clientY - drag.downY) <= 4) return;
+            drag.moved = true;
+            this.panMoved = true; // suppress the click that follows the drag
+            this.viewportEl.classList.add("fc-wiring");
+            this.svgEl.appendChild(drag.pathEl);
+            try {
+                this.viewportEl.setPointerCapture(e.pointerId);
+            } catch {
+                // Ignore capture errors
+            }
+        }
+        const end = this.clientToWorld(e.clientX, e.clientY);
+        const dir = drag.pin.side === "output" ? 1 : -1;
+        const k = Math.max(40, Math.abs(end.x - drag.startX) / 2);
+        drag.pathEl.setAttribute(
+            "d",
+            `M ${drag.startX} ${drag.startY} C ${drag.startX + k * dir} ${drag.startY}, ${end.x - k * dir} ${end.y}, ${end.x} ${end.y}`
+        );
+    }
+
+    private endWireDrag(e: PointerEvent): void {
+        const drag = this.wireDrag!;
+        this.wireDrag = null;
+        drag.pathEl.remove();
+        this.viewportEl.classList.remove("fc-wiring");
+        if (this.viewportEl.hasPointerCapture(e.pointerId)) {
+            this.viewportEl.releasePointerCapture(e.pointerId);
+        }
+        if (!drag.moved) return; // plain click: let the pin click handler select it
+        window.setTimeout(() => {
+            this.panMoved = false;
+        }, 0);
+        if (e.type !== "pointerup") return;
+        const goods = Repository.current?.GetById<Goods>(drag.pin.goodsId);
+        if (!goods) return;
+        // Output wire → recipes that consume it; input wire → recipes that produce it
+        const mode = drag.pin.side === "output" ? ShowNeiMode.Consumption : ShowNeiMode.Production;
+        this.addRecipeForGoods(goods, mode, drag.groupIid);
+    }
+
+    private updateNodeDrag(e: PointerEvent): void {
+        const drag = this.nodeDrag!;
+        if (!drag.moved) {
+            if (Math.abs(e.clientX - drag.downX) <= 4 && Math.abs(e.clientY - drag.downY) <= 4) return;
+            drag.moved = true;
+            this.panMoved = true; // suppress the click that follows the drag
+            this.viewportEl.classList.add("fc-node-dragging");
+            if (currentTooltipElement) HideTooltip(currentTooltipElement);
+            try {
+                this.viewportEl.setPointerCapture(e.pointerId);
+            } catch {
+                // Ignore capture errors
+            }
+        }
+        const pt = this.clientToWorld(e.clientX, e.clientY);
+        // Keep nodes in positive world space so Fit and the SVG viewBox still cover them
+        drag.model.flowchartPos = {
+            x: Math.max(0, Math.round(pt.x - drag.grabDx)),
+            y: Math.max(0, Math.round(pt.y - drag.grabDy)),
+        };
+        // Re-layout without re-solving; edges and group boxes follow the node live
+        if (this.nodeDragRafId === 0) {
+            this.nodeDragRafId = window.requestAnimationFrame(() => {
+                this.nodeDragRafId = 0;
+                this.render();
+            });
+        }
+    }
+
+    private endNodeDrag(e: PointerEvent): void {
+        const drag = this.nodeDrag!;
+        this.nodeDrag = null;
+        this.viewportEl.classList.remove("fc-node-dragging");
+        if (this.viewportEl.hasPointerCapture(e.pointerId)) {
+            this.viewportEl.releasePointerCapture(e.pointerId);
+        }
+        if (!drag.moved) return; // plain click: let the node click handler select it
+        window.setTimeout(() => {
+            this.panMoved = false;
+        }, 0);
+        if (this.nodeDragRafId !== 0) {
+            window.cancelAnimationFrame(this.nodeDragRafId);
+            this.nodeDragRafId = 0;
+        }
+        UpdateProject(true); // persist the position and notify other views
+    }
+
+    private addRecipeForGoods(goods: Goods | null, mode: ShowNeiMode, groupIid: number): void {
+        const groupRes = GetByIid(groupIid);
+        const targetGroup = groupRes?.current instanceof RecipeGroupModel ? groupRes.current : page.rootGroup;
+        ShowNei(goods, mode, {
+            onSelectRecipe: recipe => {
+                const created = addRecipeToGroup(page, recipe, targetGroup);
+                this.selection = {
+                    type: "machine",
+                    recipeModelIid: created.iid,
+                    nodeId: `m_${created.iid}`,
+                };
+            },
+        });
     }
 
     private setupNodeInteraction(): void {
         this.nodesLayerEl.addEventListener("mouseover", e => {
-            if (this.isPanning) return;
+            if (this.isPanning || this.nodeDrag?.moved) return;
             const target = e.target as HTMLElement;
             const pinEl = target.closest(".fc-pin") as HTMLElement | null;
             if (pinEl) {
@@ -748,26 +978,13 @@ export class FlowchartView {
                 case "add_producing_recipe":
                 case "add_consuming_recipe": {
                     const goodsId = btn.dataset.goodsId;
-                    const groupIid = Number(btn.dataset.groupIid);
                     const goods = goodsId ? Repository.current?.GetById<Goods>(goodsId) : null;
-                    const groupRes = GetByIid(groupIid);
-                    const targetGroup =
-                        groupRes?.current instanceof RecipeGroupModel ? groupRes.current : page.rootGroup;
                     if (goods) {
                         const mode =
                             action === "add_producing_recipe"
                                 ? ShowNeiMode.Production
                                 : ShowNeiMode.Consumption;
-                        ShowNei(goods, mode, {
-                            onSelectRecipe: recipe => {
-                                const created = addRecipeToGroup(page, recipe, targetGroup);
-                                this.selection = {
-                                    type: "machine",
-                                    recipeModelIid: created.iid,
-                                    nodeId: `m_${created.iid}`,
-                                };
-                            },
-                        });
+                        this.addRecipeForGoods(goods, mode, Number(btn.dataset.groupIid));
                     }
                     break;
                 }

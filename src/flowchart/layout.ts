@@ -459,13 +459,19 @@ export function layoutFlowchart(graph: FlowchartGraph): LayoutResult {
             return { width: contentW, height: contentH, items, childScopes };
         }
 
+        const box = subgraphBoxSize(scopeId, contentW, contentH);
+        return { ...box, items, childScopes };
+    };
+
+    const subgraphBoxSize = (scopeId: string, contentW: number, contentH: number) => {
         const sg = subgraphById.get(scopeId);
         const minLabelW = sg ? Math.round(sg.label.length * 8.6 + 110) : 180;
         const reservedRecycleCount = recycleCountByScope.get(scopeId) ?? 0;
         const reservedRecycleBottom = reservedRecycleCount > 0 ? 20 + reservedRecycleCount * RECYCLE_LANE_GAP : 0;
-        const boxW = Math.max(contentW + SUBGRAPH_PAD.left + SUBGRAPH_PAD.right, minLabelW);
-        const boxH = contentH + SUBGRAPH_PAD.top + SUBGRAPH_PAD.bottom + reservedRecycleBottom;
-        return { width: boxW, height: boxH, items, childScopes };
+        return {
+            width: Math.max(contentW + SUBGRAPH_PAD.left + SUBGRAPH_PAD.right, minLabelW),
+            height: contentH + SUBGRAPH_PAD.top + SUBGRAPH_PAD.bottom + reservedRecycleBottom,
+        };
     };
 
     const rootLayout = layoutScope(null);
@@ -509,6 +515,35 @@ export function layoutFlowchart(graph: FlowchartGraph): LayoutResult {
     };
 
     flattenScope(rootLayout, CANVAS_PAD, CANVAS_PAD);
+
+    // User-dragged nodes override the auto layout; refit every group box around its contents
+    let anyPinned = false;
+    for (const ln of layoutNodes) {
+        if (!ln.node.pinnedPos) continue;
+        ln.x = ln.node.pinnedPos.x;
+        ln.y = ln.node.pinnedPos.y;
+        anyPinned = true;
+    }
+    if (anyPinned) {
+        const deepestFirst = [...layoutSubgraphs].sort((a, b) => b.subgraph.depth - a.subgraph.depth);
+        for (const lsg of deepestFirst) {
+            const id = lsg.subgraph.id;
+            const contents: { x: number; y: number; width: number; height: number }[] = [
+                ...layoutNodes.filter(n => n.node.subgraphId === id),
+                ...layoutSubgraphs.filter(s => s.subgraph.parentId === id),
+            ];
+            if (contents.length === 0) continue;
+            const minX = Math.min(...contents.map(b => b.x));
+            const minY = Math.min(...contents.map(b => b.y));
+            const maxX = Math.max(...contents.map(b => b.x + b.width));
+            const maxY = Math.max(...contents.map(b => b.y + b.height));
+            const box = subgraphBoxSize(id, maxX - minX, maxY - minY);
+            lsg.x = minX - SUBGRAPH_PAD.left;
+            lsg.y = minY - SUBGRAPH_PAD.top;
+            lsg.width = box.width;
+            lsg.height = box.height;
+        }
+    }
 
     // Local wire-crossing minimization: sort each node's connected pins by connected neighbor Y
     const sourcesByInPin = new Map<string, number[]>();
