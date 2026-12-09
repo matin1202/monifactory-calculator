@@ -175,6 +175,18 @@ export function setRecipeFixedCrafterCount(
     UpdateProject();
 }
 
+/** Drops every user-dragged node position so the auto layout takes over again. */
+export function resetFlowchartPositions(group: RecipeGroupModel): void {
+    const walk = (g: RecipeGroupModel) => {
+        for (const el of g.elements) {
+            if (el instanceof RecipeModel) el.flowchartPos = undefined;
+            else if (el instanceof RecipeGroupModel) walk(el);
+        }
+    };
+    walk(group);
+    UpdateProject(true);
+}
+
 export function toggleGroupLinkIgnore(group: RecipeGroupModel, goodsId: string): boolean {
     if (group.links[goodsId] === LinkAlgorithm.Ignore) {
         delete group.links[goodsId];

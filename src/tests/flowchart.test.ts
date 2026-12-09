@@ -10,6 +10,7 @@ import {
     moveEntryToGroup,
     removeProductFromPage,
     renameGroup,
+    resetFlowchartPositions,
     setRecipeFixedCrafterCount,
     setRecipeVoltageTier,
     toggleGroupLinkIgnore,
@@ -19,7 +20,7 @@ import {
 import { buildFlowchartGraph, formatUtilization } from "../flowchart/graphBuilder";
 import { BP_HEADER_H, layoutFlowchart } from "../flowchart/layout";
 import { exportFlowchartToMermaid } from "../flowchart/mermaidExport";
-import { LinkAlgorithm, PageModel, RecipeModel, SetCurrentPage } from "../page";
+import { LinkAlgorithm, ModelObject, ModelObjectVisitor, PageModel, RecipeModel, SetCurrentPage } from "../page";
 import { Goods, Recipe, RecipeIoType, Repository } from "../repository";
 import { SolvePage } from "../solver";
 import { TIER_HV, TIER_IV, TIER_LUV } from "../utils";
@@ -506,6 +507,76 @@ describe("Blueprint Flowchart subsystem", () => {
                     expect(le.labelPos!.y).toBeLessThanOrEqual(layout.height);
                 }
             }
+        });
+    });
+
+    describe("dragged node positions", () => {
+        it("pins a dragged node, refits its group around it, persists the position, and resets to auto layout", () => {
+            const { producer, consumer, productGoodsId } = findSimpleChain();
+            const page = new PageModel({
+                name: "Pinned Layout",
+                products: [{ goodsId: productGoodsId, amount: 8 }],
+                rootGroup: {
+                    type: "recipe_group",
+                    links: {},
+                    elements: [
+                        {
+                            type: "recipe_group",
+                            name: "Main Chain",
+                            links: {},
+                            elements: [
+                                { type: "recipe", recipeId: producer.id, voltageTier: TIER_LUV, choices: {} },
+                                {
+                                    type: "recipe",
+                                    recipeId: consumer.id,
+                                    voltageTier: TIER_LUV,
+                                    choices: {},
+                                    flowchartPos: { x: 1500, y: 900 },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            });
+            SetCurrentPage(page);
+
+            const group = page.rootGroup.elements[0] as any;
+            const pinnedModel = group.elements[1] as RecipeModel;
+            expect(pinnedModel.flowchartPos).toEqual({ x: 1500, y: 900 });
+
+            // Persisted through the model visitor (used for save / share URL)
+            const saved: Record<string, any> = {};
+            class Collector extends ModelObjectVisitor {
+                VisitData(_p: ModelObject, key: string, data: any) { saved[key] = data; }
+                VisitObject() {}
+            }
+            pinnedModel.Visit(new Collector());
+            expect(saved.flowchartPos).toEqual({ x: 1500, y: 900 });
+
+            const layout = layoutFlowchart(buildFlowchartGraph(page));
+            const ln = layout.nodeMap.get(`m_${pinnedModel.iid}`)!;
+            expect(ln.x).toBe(1500);
+            expect(ln.y).toBe(900);
+
+            const box = layout.subgraphs.find(s => s.subgraph.groupIid === group.iid)!;
+            for (const n of layout.nodes.filter(n => n.node.subgraphId === box.subgraph.id)) {
+                expect(n.x).toBeGreaterThanOrEqual(box.x);
+                expect(n.y).toBeGreaterThanOrEqual(box.y);
+                expect(n.x + n.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+                expect(n.y + n.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+            }
+            for (const le of layout.edges) {
+                const pEnd = layout.pinPositions.get(le.edge.toPinId)!;
+                const last = le.segments[le.segments.length - 1];
+                expect(last.p3.x).toBeCloseTo(pEnd.x, 4);
+                expect(last.p3.y).toBeCloseTo(pEnd.y, 4);
+            }
+            expect(layout.width).toBeGreaterThan(1500);
+
+            resetFlowchartPositions(page.rootGroup);
+            expect(pinnedModel.flowchartPos).toBeUndefined();
+            const autoLayout = layoutFlowchart(buildFlowchartGraph(page));
+            expect(autoLayout.nodeMap.get(`m_${pinnedModel.iid}`)!.x).toBeLessThan(1500);
         });
     });
 

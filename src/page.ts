@@ -230,6 +230,7 @@ export class RecipeModel extends RecipeGroupEntry
     userChoices: {[key:string]:number} = {};
     choices: {[key:string]:number} = {};
     fixedCrafterCount?:number;
+    flowchartPos?:{x:number, y:number};
 
     recipesPerMinute:number = 0;
     crafterCount:number = 0;
@@ -250,6 +251,7 @@ export class RecipeModel extends RecipeGroupEntry
         visitor.VisitData(this, "crafter", this.crafter);
         visitor.VisitData(this, "choices", this.userChoices);
         visitor.VisitData(this, "fixedCrafterCount", this.fixedCrafterCount);
+        visitor.VisitData(this, "flowchartPos", this.flowchartPos);
     }
 
     constructor(source:any = undefined)
@@ -266,6 +268,9 @@ export class RecipeModel extends RecipeGroupEntry
                 this.userChoices = MigrateParallelHatchChoices(source.choices);
             if (typeof source.fixedCrafterCount === "number")
                 this.fixedCrafterCount = source.fixedCrafterCount;
+            const pos = source.flowchartPos;
+            if (pos instanceof Object && Number.isFinite(pos.x) && Number.isFinite(pos.y))
+                this.flowchartPos = {x: pos.x, y: pos.y};
         }
     }
 

@@ -762,9 +762,35 @@
     border-radius: 50%;
     box-sizing: border-box;
     border: 2px solid;
-    pointer-events: none;
+    cursor: crosshair;
     z-index: 3;
     transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* Enlarged hit area so the 10px dot is easy to grab for wire dragging (incl. touch) */
+.fc-pin-dot::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+}
+
+.fc-viewport.fc-wiring,
+.fc-viewport.fc-wiring * {
+    cursor: crosshair !important;
+}
+
+.fc-viewport.fc-node-dragging,
+.fc-viewport.fc-node-dragging * {
+    cursor: grabbing !important;
+}
+
+.fc-wire-drag {
+    fill: none;
+    stroke: #ffd700;
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+    pointer-events: none;
 }
 
 .fc-pin-in .fc-pin-dot {

@@ -42,6 +42,8 @@ export interface FlowchartNode {
     groupIid: number;
     orderIndex: number;
     inactive?: boolean;
+    // User-dragged world position; overrides the auto layout
+    pinnedPos?: Point;
 
     // Machine fields (kind === "machine")
     recipeModelIid?: number;
